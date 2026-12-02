@@ -208,11 +208,22 @@ export function Build({ person }: { person: PersonId }) {
     const nowDress = tops.some(isDress);
     if (nowDress && !wasDress) {
       spinTo(dressOff(), { beforeDress: { bottom: state.selected.bottom ?? [] } });
-    } else if (!nowDress && wasDress && state.beforeDress) {
-      // Swiped off the dress: put back the bottoms it cleared, if still on None.
-      const before = state.beforeDress;
+    } else if (!nowDress && wasDress) {
+      // Off the dress: put back the bottoms it cleared, if still on None. Shuffle and today's pick
+      // can land on a dress with no snapshot, so then pick a bottom that suits the weather.
+      const before = state.beforeDress?.bottom;
+      const bottoms = cards.bottom.flatMap((k) => (k.item ? [k.item] : []));
+      const fit = bottoms.filter((b) => suitsTemperature(b, weather?.temperature));
+      const pool = fit.length ? fit : bottoms;
+      const pick = pool[Math.floor(Math.random() * pool.length)]?.id;
       const back: Picks =
-        !state.selected.bottom?.some((x) => x !== null) && before.bottom?.some((x) => x !== null) ? { bottom: before.bottom } : {};
+        state.selected.bottom?.some((x) => x !== null)
+          ? {}
+          : before?.some((x) => x !== null)
+            ? { bottom: before }
+            : pick != null
+              ? { bottom: [pick] }
+              : {};
       spinTo(back, { beforeDress: null });
     }
   };
@@ -547,7 +558,7 @@ export function Build({ person }: { person: PersonId }) {
               }))
             }
             onGrid={() => setGridRow(r)}
-            gridLabel={`Choose a ${CATEGORIES.find((c) => c.id === r.category)!.one.toLowerCase()}`}
+            gridLabel={`Choose ${r.category === 'top' || r.category === 'bottom' ? 'a ' : ''}${CATEGORIES.find((c) => c.id === r.category)!.one.toLowerCase()}`}
             onOpen={(item) => openOverlay('item', item.id)}
             emptyLabel={r.empty}
             onEmpty={() => navigate(`/${person}/add`)}
