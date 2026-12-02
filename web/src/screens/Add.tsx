@@ -1,16 +1,39 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, Camera, Check, Images, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Camera, Check, Copy, Images, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, itemsKey, type Item, type PersonId } from '../api';
+import { askConfirm, showError } from '../components/Dialogs';
 import { ItemImage } from '../components/ItemImage';
 import { PrimaryButton } from '../components/Empty';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { TagEditor } from '../components/TagEditor';
+import { TagEditor, tagSummary, type TagValues } from '../components/TagEditor';
 import { dropItem } from '../lib/items';
 import { spring } from '../lib/motion';
 import { useQuery } from '../lib/query';
 import { addPhotos, clearFinished, dismissUpload, retryUpload, useUploads, type Upload } from '../lib/uploads';
 import { navigate, setParam, useLocation } from '../router';
+
+/** Last-used tags per person, kept in memory for the session for "Same as last". */
+const lastTagsByPerson = new Map<PersonId, TagValues>();
+
+const cloneTags = (t: TagValues): TagValues => ({
+  categories: [...t.categories],
+  weather: [...t.weather],
+  styles: [...t.styles],
+  dress: t.dress,
+});
+
+function sameTags(a: TagValues, b: TagValues) {
+  return (
+    a.dress === b.dress &&
+    a.categories.length === b.categories.length &&
+    a.categories.every((v) => b.categories.includes(v)) &&
+    a.weather.length === b.weather.length &&
+    a.weather.every((v) => b.weather.includes(v)) &&
+    a.styles.length === b.styles.length &&
+    a.styles.every((v) => b.styles.includes(v))
+  );
+}
 
 /**
  * Add: pick or take photos, then tag them one at a time while they upload and their
@@ -22,6 +45,22 @@ export function Add({ person }: { person: PersonId }) {
   const { data: items, refresh } = useQuery<Item[]>(itemsKey(person));
   const [extraIds, setExtraIds] = useState<number[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
+  const [lastTags, setLastTags] = useState<TagValues | null>(() => lastTagsByPerson.get(person) ?? null);
+  const activeTagsRef = useRef<{ id: number; tags: TagValues; dirty: boolean } | null>(null);
+  const personRef = useRef(person);
+  personRef.current = person;
+
+  useEffect(() => {
+    setLastTags(lastTagsByPerson.get(person) ?? null);
+  }, [person]);
+
+  // Preserve the latest tagged piece in session memory if the user leaves Add mid-batch.
+  useEffect(() => () => {
+    const active = activeTagsRef.current;
+    if (active?.dirty && active.tags.categories.length) {
+      lastTagsByPerson.set(personRef.current, cloneTags(active.tags));
+    }
+  }, []);
 
   // Coming from Closet's "Tag them": pull in everything that still needs a category.
   useEffect(() => {
@@ -56,13 +95,34 @@ export function Add({ person }: { person: PersonId }) {
   }, [pinned, firstUntagged]);
   const current = pinned ?? firstUntagged;
 
+  const rememberCurrent = () => {
+    if (current == null) return;
+    const active = activeTagsRef.current?.id === current ? activeTagsRef.current.tags : byId.get(current);
+    if (!active?.categories.length) return;
+    const copy = cloneTags(active);
+    lastTagsByPerson.set(person, copy);
+    setLastTags(copy);
+  };
+
+  const pick = (id: number) => {
+    if (id !== current) {
+      rememberCurrent();
+      activeTagsRef.current = null;
+    }
+    setCurrentId(id);
+  };
+
   const next = () => {
+    rememberCurrent();
+    activeTagsRef.current = null;
     const at = sessionIds.indexOf(current ?? -1);
     const after = [...sessionIds.slice(at + 1), ...sessionIds.slice(0, at)];
     setCurrentId(after.find((id) => !byId.get(id)?.categories.length) ?? null);
   };
 
   const finish = () => {
+    rememberCurrent();
+    activeTagsRef.current = null;
     clearFinished(person);
     setExtraIds([]);
     setCurrentId(null);
@@ -113,13 +173,20 @@ export function Add({ person }: { person: PersonId }) {
         ids={sessionIds}
         byId={byId}
         current={current}
-        onPick={setCurrentId}
+        onPick={pick}
         person={person}
       />
       {allDone ? (
         <Done count={sessionIds.length} person={person} onAddMore={finish} />
       ) : item ? (
-        <Tagger key={item.id} item={item} onNext={next} />
+        <Tagger
+          key={item.id}
+          item={item}
+          lastTags={lastTags}
+          onTagsChange={(tags) => { activeTagsRef.current = { id: item.id, tags, dirty: true }; }}
+          onDeleted={() => { activeTagsRef.current = null; }}
+          onNext={next}
+        />
       ) : (
         <div className="flex flex-1 items-center justify-center text-label text-muted">
           Preparing photos…
@@ -227,14 +294,35 @@ function Strip({ uploads, ids, byId, current, onPick, person }: {
 
 function UploadTile({ upload: u }: { upload: Upload }) {
   if (u.stage === 'error') {
+    const retry = async () => {
+      if (await askConfirm(`${u.error ?? 'Upload failed.'}\n\nTry again?`, { confirmLabel: 'Try again' })) {
+        retryUpload(u.key);
+      }
+    };
+    const remove = async () => {
+      if (await askConfirm('Remove this failed upload?', { confirmLabel: 'Remove', danger: true })) {
+        dismissUpload(u.key);
+      }
+    };
     return (
-      <button
-        onClick={() => (confirm(`${u.error}\n\nTry again?`) ? retryUpload(u.key) : dismissUpload(u.key))}
-        className="grid size-14 shrink-0 place-items-center rounded-md bg-stage text-danger"
-        aria-label={`Upload failed: ${u.error}. Tap to retry.`}
-      >
-        <AlertCircle size={20} />
-      </button>
+      <div className="flex h-14 shrink-0 overflow-hidden rounded-md bg-stage">
+        <button
+          type="button"
+          onClick={retry}
+          className="grid size-14 place-items-center text-danger active:bg-line/40"
+          aria-label={`Upload failed: ${u.error}. Tap to retry.`}
+        >
+          <AlertCircle size={20} />
+        </button>
+        <button
+          type="button"
+          onClick={remove}
+          className="grid h-14 w-12 place-items-center border-l border-line text-muted active:bg-line/40"
+          aria-label="Remove failed upload"
+        >
+          <X size={16} />
+        </button>
+      </div>
     );
   }
   // A ring that fills as the photo uploads (resizing counts as the first 10%).
@@ -253,13 +341,48 @@ function UploadTile({ upload: u }: { upload: Upload }) {
   );
 }
 
-function Tagger({ item, onNext }: { item: Item; onNext: () => void }) {
-  const [hasCategory, setHasCategory] = useState(item.categories.length > 0);
+function Tagger({
+  item,
+  lastTags,
+  onTagsChange,
+  onDeleted,
+  onNext,
+}: {
+  item: Item;
+  lastTags: TagValues | null;
+  onTagsChange: (tags: TagValues) => void;
+  onDeleted: () => void;
+  onNext: () => void;
+}) {
+  const [currentTags, setCurrentTags] = useState<TagValues>(() => ({
+    categories: item.categories,
+    weather: item.weather,
+    styles: item.styles,
+    dress: item.dress,
+  }));
+  const [applied, setApplied] = useState<{ tags: TagValues; seq: number } | null>(null);
+  const hasCategory = currentTags.categories.length > 0;
+  const matchesLast = !!lastTags && sameTags(currentTags, lastTags);
+
+  const handleTagsChange = (tags: TagValues) => {
+    setCurrentTags(tags);
+    onTagsChange(tags);
+  };
+
+  const copyLast = () => {
+    if (!lastTags) return;
+    setApplied((prev) => ({ tags: lastTags, seq: (prev?.seq ?? 0) + 1 }));
+  };
 
   const remove = async () => {
-    if (!confirm('Delete this photo?')) return;
-    await api.del(`/items/${item.id}`);
-    dropItem(item.id);
+    if (!(await askConfirm('Delete this photo?', { confirmLabel: 'Delete', danger: true }))) return;
+    try {
+      await api.del(`/items/${item.id}`);
+      onDeleted();
+      dropItem(item.id);
+    } catch (e) {
+      showError(e instanceof Error ? e.message : 'Could not delete photo');
+    }
   };
 
   return (
@@ -285,7 +408,23 @@ function Tagger({ item, onNext }: { item: Item; onNext: () => void }) {
       </div>
 
       <div className="flex shrink-0 flex-col gap-4 px-5 pt-4 pb-[calc(1rem+var(--music-space,0px))] rail:w-[26rem] rail:overflow-y-auto rail:pt-0 rail:pr-8 rail:pl-0">
-        <TagEditor item={item} onCategories={(c) => setHasCategory(c.length > 0)} />
+        {lastTags && (
+          <motion.button
+            type="button"
+            whileTap={matchesLast ? undefined : { scale: 0.98 }}
+            transition={spring.snappy}
+            onClick={copyLast}
+            disabled={matchesLast}
+            className="flex min-h-tap w-full items-center gap-2.5 rounded-md border border-line bg-stage/60 px-3.5 text-left text-label transition-opacity active:bg-stage disabled:opacity-50"
+          >
+            <Copy size={16} className="shrink-0 text-muted" />
+            <span className="shrink-0 font-medium">Same as last</span>
+            <span className="min-w-0 flex-1 truncate text-right text-caption text-muted">
+              {[tagSummary(lastTags), lastTags.styles.join(', ')].filter(Boolean).join(' · ')}
+            </span>
+          </motion.button>
+        )}
+        <TagEditor item={item} onTagsChange={handleTagsChange} applyTags={applied} />
         {/* Pinned so Next is always one thumb-tap away, even when the controls scroll. */}
         <div className="sticky bottom-0 -mx-5 -mb-4 flex items-center gap-3 bg-paper px-5 py-3 rail:mx-0 rail:mb-0 rail:px-0">
           <button
