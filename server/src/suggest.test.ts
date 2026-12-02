@@ -177,15 +177,17 @@ test('an empty closet gives an empty suggestion, not an error', () => {
   assert.equal(suggest(base([])).source, 'empty');
 });
 
-test('a dress is picked on its own: no bottoms, no outerwear', () => {
+test('a dress replaces the bottoms but keeps outerwear when the weather asks for it', () => {
   const dress = { ...item('top'), dress: true };
   const skirt = item('bottom');
   const coat = item('outerwear');
   const s = suggest(base([dress, skirt, coat, item('shoes')], [], { needsOuterwear: true }));
   assert.deepEqual(s.selected.top, [dress.id]);
   assert.deepEqual(s.selected.bottom, []);
-  assert.deepEqual(s.selected.outerwear, []);
-  assert.equal(s.showOuterwear, true); // the row still shows, on None
+  assert.deepEqual(s.selected.outerwear, [coat.id]);
+  assert.equal(s.showOuterwear, true);
+  // A mild day still adds none.
+  assert.deepEqual(suggest(base([dress, skirt, coat, item('shoes')])).selected.outerwear, []);
 });
 
 test('an assembled outfit sticks to the style of its top', () => {

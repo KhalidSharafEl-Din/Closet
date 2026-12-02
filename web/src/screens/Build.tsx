@@ -1,5 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bookmark, BookmarkCheck, Camera, Check, ChevronRight, Images, ListFilter, Pencil, Plus, Shuffle, X } from 'lucide-react';
+import { showError } from '../components/Dialogs';
+import { ItemImage } from '../components/ItemImage';
+import { useTemp } from '../lib/units';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   api,
@@ -81,6 +84,8 @@ export function Build({ person }: { person: PersonId }) {
   const [photoFor, setPhotoFor] = useState<Outfit | null>(null);
   const [busy, setBusy] = useState<'save' | 'wear' | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [gridRow, setGridRow] = useState<Row | null>(null);
+  const fmtTemp = useTemp();
   const { data: styleList } = useQuery<string[]>(stylesKey);
 
   // A piece tagged with several categories shows up in each of those rows.
@@ -186,11 +191,8 @@ export function Build({ person }: { person: PersonId }) {
   const wornToday = combo.length > 0 && combo.every((id) => worn?.itemIds.includes(id));
 
   const isDress = (id: number | null | undefined) => !!id && !!cards.top.find((k) => k.item?.id === id)?.item?.dress;
-  /** A dress goes on its own: bottoms and outerwear (unless locked) to None. */
-  const dressOff = (): Picks => ({
-    ...(state.locked.includes('bottom:0') ? {} : { bottom: [null] }),
-    ...(state.locked.some((k) => k.startsWith('outerwear:')) ? {} : { outerwear: [null] }),
-  });
+  /** A dress replaces the bottoms (unless locked); outerwear stays as it is. */
+  const dressOff = (): Picks => (state.locked.includes('bottom:0') ? {} : { bottom: [null] });
 
   const onSettle = (r: Row, i: number) => {
     const id = cards[r.category][i]?.item?.id ?? null;
@@ -205,16 +207,12 @@ export function Build({ person }: { person: PersonId }) {
     const wasDress = (state.selected.top ?? []).some(isDress);
     const nowDress = tops.some(isDress);
     if (nowDress && !wasDress) {
-      spinTo(dressOff(), {
-        beforeDress: { bottom: state.selected.bottom ?? [], outerwear: state.selected.outerwear ?? [] },
-      });
+      spinTo(dressOff(), { beforeDress: { bottom: state.selected.bottom ?? [] } });
     } else if (!nowDress && wasDress && state.beforeDress) {
-      // Swiped off the dress: put back what it cleared, if still on None.
-      const back: Picks = {};
+      // Swiped off the dress: put back the bottoms it cleared, if still on None.
       const before = state.beforeDress;
-      if (!state.selected.bottom?.some((x) => x !== null) && before.bottom?.some((x) => x !== null)) back.bottom = before.bottom;
-      if (!state.selected.outerwear?.some((x) => x !== null) && before.outerwear?.some((x) => x !== null))
-        back.outerwear = before.outerwear;
+      const back: Picks =
+        !state.selected.bottom?.some((x) => x !== null) && before.bottom?.some((x) => x !== null) ? { bottom: before.bottom } : {};
       spinTo(back, { beforeDress: null });
     }
   };
@@ -364,7 +362,7 @@ export function Build({ person }: { person: PersonId }) {
     );
   const weatherText =
     weather &&
-    `${weather.current ?? weather.high}°, ${weather.summary.toLowerCase()}${
+    `${fmtTemp(weather.current ?? weather.high)}, ${weather.summary.toLowerCase()}${
       weather.precipChance >= 30 ? `, ${weather.precipChance}% rain` : ''
     }${weather.conditions.includes('windy') ? ', windy' : ''}`;
   const subtitle =
@@ -413,7 +411,7 @@ export function Build({ person }: { person: PersonId }) {
         }`}
       >
         <ListFilter size={18} />
-        {/* Phones have no room for the name; the colour says a filter is on. */}
+        {/* Phones have no room for the name here; they show it in a line above (see below). */}
         {state.styleFilter && rail && <span className="max-w-24 truncate">{state.styleFilter}</span>}
       </button>
       {state.editing ? (
@@ -548,6 +546,8 @@ export function Build({ person }: { person: PersonId }) {
                 locked: s.locked.includes(r.key) ? s.locked.filter((k) => k !== r.key) : [...s.locked, r.key],
               }))
             }
+            onGrid={() => setGridRow(r)}
+            gridLabel={`Choose a ${CATEGORIES.find((c) => c.id === r.category)!.one.toLowerCase()}`}
             onOpen={(item) => openOverlay('item', item.id)}
             emptyLabel={r.empty}
             onEmpty={() => navigate(`/${person}/add`)}
@@ -562,10 +562,32 @@ export function Build({ person }: { person: PersonId }) {
       <div className="relative shrink-0">
         <Toast message={toast} onDone={() => setToast(null)} />
         <MusicStrip person={person} className={rail ? 'mx-8 mb-4 ml-auto w-[26rem]' : 'mx-4 mb-2'} />
-        {!rail && <div className="px-4 pb-3">{actions}</div>}
+        {!rail && (
+          <div className="px-4 pb-3">
+            {state.styleFilter && (
+              <p className="mb-1 truncate text-caption text-muted">
+                Shuffle style: <span className="font-medium text-accent">{state.styleFilter}</span>
+              </p>
+            )}
+            {actions}
+          </div>
+        )}
       </div>
 
       <OutfitPhotoSheet outfit={photoFor} onClose={() => setPhotoFor(null)} />
+      <PieceGridSheet
+        row={gridRow}
+        cards={gridRow ? cards[gridRow.category] : []}
+        current={gridRow ? indexOf(gridRow) : 0}
+        onClose={() => setGridRow(null)}
+        onPick={(i) => {
+          const r = gridRow!;
+          setGridRow(null);
+          // A programmatic spin doesn't report a settle, so apply the pick (and the dress rule) here.
+          onSettle(r, i);
+          rowRefs.current[r.key]?.spinTo(i);
+        }}
+      />
       <StyleFilterSheet
         open={filterOpen}
         styles={(styleList ?? []).filter((s) => (items ?? []).some((i) => i.categories.length && i.styles.includes(s)))}
@@ -579,6 +601,43 @@ export function Build({ person }: { person: PersonId }) {
         }}
       />
     </div>
+  );
+}
+
+/** Every piece of one row in a grid, for jumping straight to one instead of swiping. */
+function PieceGridSheet({ row, cards, current, onClose, onPick }: {
+  row: Row | null;
+  cards: Card[];
+  current: number;
+  onClose: () => void;
+  onPick: (index: number) => void;
+}) {
+  return (
+    <Sheet open={!!row} onClose={onClose}>
+      <p className="px-3 pb-3 font-serif text-title">{row?.label}</p>
+      <div className="grid grid-cols-3 gap-2 pb-2">
+        {cards.map((card, i) => (
+          <button
+            key={card.key}
+            onClick={() => onPick(i)}
+            aria-pressed={i === current}
+            aria-label={card.item ? (card.item.name ?? 'Unnamed piece') : 'None'}
+            className={`flex min-h-11 flex-col items-center gap-1 rounded-md p-2 active:bg-stage ${
+              i === current ? 'bg-stage ring-2 ring-accent' : ''
+            }`}
+          >
+            <span className="grid aspect-square w-full place-items-center">
+              {card.item ? (
+                <ItemImage item={card.item} />
+              ) : (
+                <span className="grid size-14 place-items-center rounded-full border border-line text-label text-muted">None</span>
+              )}
+            </span>
+            <span className="w-full truncate text-center text-caption text-muted">{card.item ? (card.item.name ?? '') : 'None'}</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
   );
 }
 
@@ -713,7 +772,7 @@ function OutfitPhotoSheet({ outfit, onClose }: { outfit: Outfit | null; onClose:
       await uploadOutfitPhoto(outfit, file, setProgress);
       onClose();
     } catch (e) {
-      alert((e as Error).message);
+      await showError((e as Error).message);
     } finally {
       setProgress(null);
     }

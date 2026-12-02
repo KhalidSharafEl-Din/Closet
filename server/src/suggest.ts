@@ -148,8 +148,7 @@ export function suggest(input: SuggestInput): Suggestion {
       selected[p.slot].push(p.id);
       used.add(p.id);
     }
-    const withDress = chosen.pieces.some((p) => byId.get(p.id)?.dress);
-    if (needsOuterwear && !selected.outerwear.length && !withDress) selected.outerwear = pickPiece('outerwear');
+    if (needsOuterwear && !selected.outerwear.length) selected.outerwear = pickPiece('outerwear');
     return {
       date,
       source: 'outfit',
@@ -164,11 +163,10 @@ export function suggest(input: SuggestInput): Suggestion {
   selected.top = pickPiece('top');
   const top = byId.get(selected.top[0]);
   if (top?.styles?.length) style = pick(top.styles);
-  // A dress goes on its own: no bottoms, no outerwear (the row still shows, on None).
-  const dress = !!top?.dress;
-  if (!dress) selected.bottom = pickPiece('bottom');
+  // A dress replaces the bottoms (the row still shows, on None); outerwear follows the usual rules.
+  if (!top?.dress) selected.bottom = pickPiece('bottom');
   selected.shoes = pickPiece('shoes');
-  if (needsOuterwear && !dress) selected.outerwear = pickPiece('outerwear');
+  if (needsOuterwear) selected.outerwear = pickPiece('outerwear');
   if (useWeather && temp === 'cold' && rules.hatWhenCold) {
     const coldHat = (i: SItem) => i.weather.includes('cold');
     if (items.some((i) => i.categories.includes('headwear') && coldHat(i) && rested(i)))

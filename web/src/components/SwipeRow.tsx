@@ -7,7 +7,7 @@ import {
   type AnimationPlaybackControls,
   type MotionValue,
 } from 'framer-motion';
-import { Lock, LockOpen, Plus } from 'lucide-react';
+import { LayoutGrid, Lock, LockOpen, Plus } from 'lucide-react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { Item } from '../api';
 import { prefersReducedMotion } from '../lib/device';
@@ -40,6 +40,8 @@ export function SwipeRow({
   onSettle,
   locked,
   onToggleLock,
+  onGrid,
+  gridLabel,
   onOpen,
   emptyLabel,
   onEmpty,
@@ -56,6 +58,10 @@ export function SwipeRow({
   onSettle: (index: number) => void;
   locked: boolean;
   onToggleLock: () => void;
+  /** "See all": pick from a grid instead of swiping. Disabled while the row is locked. */
+  onGrid?: () => void;
+  /** Accessible name for the grid control, e.g. "Choose a top". */
+  gridLabel?: string;
   onOpen: (item: Item) => void;
   emptyLabel: string;
   onEmpty: () => void;
@@ -248,6 +254,17 @@ export function SwipeRow({
       )}
       {labelExtra}
       </div>
+      {onGrid && cards.some((c) => c.item) && (
+        <button
+          onClick={onGrid}
+          disabled={locked}
+          aria-label={gridLabel}
+          title={locked ? 'Unlock this row to choose' : undefined}
+          className="absolute right-2 top-0 z-10 flex min-h-11 items-center gap-1.5 rounded-full px-3 text-caption text-muted active:bg-stage disabled:opacity-40 rail:right-5"
+        >
+          <LayoutGrid size={14} /> See all
+        </button>
+      )}
     </div>
   );
 }
