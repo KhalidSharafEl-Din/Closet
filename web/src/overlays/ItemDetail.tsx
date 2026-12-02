@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Camera, Images, Layers, LoaderCircle, RotateCcw, Sparkles, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, CATEGORIES, img, itemsKey, type AppConfig, type Item, type Outfit, type Person, type PersonId } from '../api';
+import { askConfirm, showError } from '../components/Dialogs';
 import { OutfitTile } from '../components/OutfitTile';
 import { Chip } from '../components/Toggle';
 import { Sheet } from '../components/Sheet';
@@ -46,7 +47,7 @@ export function ItemDetail({ id, person }: { id: number; person: PersonId }) {
   const own = item.owner === person;
   const owner = people?.find((p) => p.id === item.owner);
   const others = sharedWith(people, item.owner);
-  const save = (patch: Parameters<typeof updateItem>[1]) => updateItem(item.id, patch).catch((e) => alert(e.message));
+  const save = (patch: Parameters<typeof updateItem>[1]) => updateItem(item.id, patch).catch((e) => showError(e.message));
   const firstCategory = CATEGORIES.find((c) => c.id === item.categories[0]);
 
   const meta = [
@@ -59,11 +60,11 @@ export function ItemDetail({ id, person }: { id: number; person: PersonId }) {
     const inOutfits = outfits?.length
       ? ` It's also taken out of ${outfits.length === 1 ? 'the outfit' : `the ${outfits.length} outfits`} it's in.`
       : '';
-    if (!confirm(`Delete this piece? This can't be undone.${inOutfits}`)) return;
+    if (!(await askConfirm(`Delete this piece? This can't be undone.${inOutfits}`, { confirmLabel: 'Delete', danger: true }))) return;
     try {
       await api.del(`/items/${item.id}`);
     } catch (e) {
-      return alert((e as Error).message);
+      return showError((e as Error).message);
     }
     dropItem(item.id);
     invalidate('/outfits');
@@ -151,9 +152,16 @@ export function ItemDetail({ id, person }: { id: number; person: PersonId }) {
                 >
                   <Camera size={18} /> {item.status === 'processing' ? 'Removing the background…' : 'Retake photo'}
                 </button>
-                <button onClick={remove} className="min-h-tap self-start rounded-full px-1 text-label text-danger">
-                  Delete this piece
-                </button>
+                <div className="flex gap-4">
+                  {!item.archived && (
+                    <button onClick={() => save({ archived: true })} className="min-h-tap rounded-full px-1 text-label text-muted">
+                      Archive
+                    </button>
+                  )}
+                  <button onClick={remove} className="min-h-tap rounded-full px-1 text-label text-danger">
+                    Delete this piece
+                  </button>
+                </div>
               </div>
             </Section>
           )}
@@ -204,7 +212,7 @@ function Perfect({ item }: { item: Item }) {
     try {
       putItem(await api.post<Item>(`/items/${item.id}/ai`));
     } catch (e) {
-      alert((e as Error).message);
+      showError((e as Error).message);
     } finally {
       setStarting(false);
     }
@@ -266,7 +274,7 @@ function RetakeSheet({ item, open, onClose }: { item: Item; open: boolean; onClo
       invalidate('/outfits');
       onClose();
     } catch (e) {
-      alert((e as Error).message);
+      showError((e as Error).message);
     } finally {
       setProgress(null);
     }

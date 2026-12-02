@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Camera, Check, Pencil } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, outfitsKey, wornKey, type Outfit, type PersonId } from '../api';
+import { askConfirm, showError } from '../components/Dialogs';
 import { ItemImage } from '../components/ItemImage';
 import { OutfitMedia } from '../components/OutfitTile';
 import { Toast, type ToastMessage } from '../components/Toast';
@@ -44,7 +45,7 @@ export function OutfitDetail({ id, person }: { id: number; person: PersonId }) {
     try {
       await uploadOutfitPhoto(outfit, file, setProgress);
     } catch (e) {
-      alert((e as Error).message);
+      showError((e as Error).message);
     } finally {
       setProgress(null);
     }
@@ -73,8 +74,12 @@ export function OutfitDetail({ id, person }: { id: number; person: PersonId }) {
   };
 
   const remove = async () => {
-    if (!confirm('Delete this outfit? The pieces stay in your closet.')) return;
-    await api.del(`/outfits/${outfit.id}`);
+    if (!(await askConfirm('Delete this outfit? The pieces stay in your closet.', { confirmLabel: 'Delete', danger: true }))) return;
+    try {
+      await api.del(`/outfits/${outfit.id}`);
+    } catch (e) {
+      return showError((e as Error).message);
+    }
     setQueryData<Outfit[]>(outfitsKey(person), (list) => list?.filter((o) => o.id !== outfit.id));
     invalidate('/items/');
     close();

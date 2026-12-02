@@ -91,12 +91,13 @@ export function withTags(rows: ItemRow[]) {
 const LAST_WORN = `(SELECT MAX(worn_on) FROM wear_log w WHERE w.item_id = i.id AND w.person = @person) AS last_worn`;
 
 /** Items visible to a person: their own plus anything the other person shared. */
-export function visibleItems(person: string) {
+/** `archived`: only this person's own archived pieces (so they can restore them). */
+export function visibleItems(person: string, archived = false) {
   return withTags(
     db
       .prepare(
         `SELECT i.*, ${LAST_WORN} FROM items i
-         WHERE (i.owner = @person OR i.shared = 1) AND i.archived = 0
+         WHERE ${archived ? 'i.owner = @person AND i.archived = 1' : '(i.owner = @person OR i.shared = 1) AND i.archived = 0'}
          ORDER BY i.created_at DESC, i.id DESC`,
       )
       .all({ person }) as ItemRow[],
@@ -113,7 +114,7 @@ export function getItem(id: number | string, person?: string) {
 items.get('/', (req, res) => {
   const person = String(req.query.person ?? '');
   if (!isPerson(person)) return void res.status(400).json({ error: 'person is required' });
-  res.json(visibleItems(person));
+  res.json(visibleItems(person, req.query.archived === '1'));
 });
 
 items.get('/:id/outfits', (req, res) => {

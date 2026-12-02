@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Users } from 'lucide-react';
+import { Search, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CATEGORIES, itemsKey, stylesKey, type Category, type Item, type Person, type PersonId } from '../api';
 import { Empty, PrimaryButton } from '../components/Empty';
@@ -11,7 +11,8 @@ import { navigate, openOverlay } from '../router';
 
 /** Everything this person can wear (their own plus shared), grouped by category. */
 export function Closet({ person }: { person: PersonId }) {
-  const { data: items, loading, refresh } = useQuery<Item[]>(itemsKey(person));
+  const [archived, setArchived] = useState(false);
+  const { data: items, loading, refresh } = useQuery<Item[]>(itemsKey(person) + (archived ? '&archived=1' : ''));
   // New pieces swap to their AI version when it's ready (~30 s after adding): check back till then.
   const settling = items?.some((i) => i.status === 'processing' || i.ai?.status === 'processing');
   useEffect(() => {
@@ -22,15 +23,27 @@ export function Closet({ person }: { person: PersonId }) {
   const [filter, setFilter] = useState<Category | 'all'>('all');
   const [style, setStyle] = useState<string | null>(null);
   const { data: styleList } = useQuery<string[]>(stylesKey);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<Sort>('recent');
 
   if (loading) return null;
   const tagged = (items ?? []).filter((i) => i.categories.length);
   const untagged = (items ?? []).filter((i) => !i.categories.length && i.owner === person);
   // Only offer styles that are actually in use, in the order they're listed.
   const inUse = (styleList ?? []).filter((s) => tagged.some((i) => i.styles.includes(s)));
-  const shown = style ? tagged.filter((i) => i.styles.includes(style)) : tagged;
+  const q = fold(search.trim());
+  const shown = sortItems(
+    tagged.filter((i) => (!style || i.styles.includes(style)) && (!q || fold(i.name ?? '').includes(q))),
+    sort,
+  );
+  const clearFilters = () => {
+    setSearch('');
+    setFilter('all');
+    setStyle(null);
+    setArchived(false);
+  };
 
-  if (!tagged.length && !untagged.length) {
+  if (!archived && !tagged.length && !untagged.length) {
     return (
       <div className="flex h-full flex-col">
         <ScreenHeader title="Closet" />
@@ -57,6 +70,39 @@ export function Closet({ person }: { person: PersonId }) {
         </span>
       </ScreenHeader>
 
+      <div className="flex shrink-0 items-center gap-2 px-4 pb-2 rail:px-7">
+        <div className="relative flex-1">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search pieces"
+            aria-label="Search pieces"
+            className="min-h-tap w-full rounded-full bg-stage pl-9 pr-10 text-label outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              className="absolute right-0 top-1/2 flex size-tap -translate-y-1/2 items-center justify-center text-muted"
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as Sort)}
+          aria-label="Sort pieces"
+          className="min-h-tap shrink-0 rounded-full bg-stage px-3 text-label"
+        >
+          <option value="recent">Recent</option>
+          <option value="worn">Not worn lately</option>
+          <option value="name">Name A-Z</option>
+        </select>
+      </div>
+
       <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 rail:px-7" role="tablist">
         {[{ id: 'all' as const, label: 'All', count: shown.length }, ...groups.map((g) => ({ id: g.id, label: g.label, count: g.items.length }))].map((f) => (
           <button
@@ -77,7 +123,7 @@ export function Closet({ person }: { person: PersonId }) {
         ))}
       </div>
 
-      {inUse.length > 0 && (
+      {(inUse.length > 0 || archived) && (
         <div className="no-scrollbar -mt-1 flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 rail:px-7" role="group" aria-label="Style">
           {[null, ...inUse].map((s) => (
             <button
@@ -94,6 +140,13 @@ export function Closet({ person }: { person: PersonId }) {
               {s ?? 'Any style'}
             </button>
           ))}
+          <button
+            onClick={() => setArchived((a) => !a)}
+            aria-pressed={archived}
+            className={`ml-auto min-h-tap shrink-0 rounded-full px-3 text-caption ${archived ? 'bg-ink text-on-ink' : 'text-muted'}`}
+          >
+            Archived
+          </button>
         </div>
       )}
 
@@ -108,6 +161,15 @@ export function Closet({ person }: { person: PersonId }) {
               className="min-h-tap px-2 text-label font-medium text-accent"
             >
               Tag them
+            </button>
+          </div>
+        )}
+
+        {(tagged.length > 0 || archived) && visible.length === 0 && (
+          <div className="flex flex-col items-center gap-3 py-16 text-center">
+            <p className="text-label text-muted">{archived && !tagged.length ? 'Nothing archived' : 'No pieces match'}</p>
+            <button onClick={clearFilters} className="min-h-tap rounded-full bg-stage px-5 text-label font-medium">
+              Clear filters
             </button>
           </div>
         )}
@@ -137,22 +199,37 @@ function ClosetPiece({ item, person, hero }: { item: Item; person: PersonId; her
   const { data: people } = useQuery<Person[]>('/people');
   const owner = people?.find((p) => p.id === item.owner)?.name;
   return (
-    <motion.button
-      whileTap={{ scale: 0.95 }}
-      transition={spring.snappy}
-      onClick={() => openOverlay('item', item.id)}
-      className="relative flex aspect-square items-center justify-center p-2"
-      aria-label={item.name ?? `${item.categories.join(', ')}${item.shared ? ', shared' : ''}`}
-    >
-      <ItemImage item={item} layoutId={hero ? `item-${item.id}` : undefined} />
-      {item.shared && (
-        <span
-          className="absolute right-1 top-1 text-muted"
-          title={borrowed ? `Shared by ${owner ?? 'someone else'}` : 'Shared'}
-        >
-          <Users size={13} strokeWidth={1.8} />
-        </span>
-      )}
-    </motion.button>
+    <div className="min-w-0">
+      <motion.button
+        whileTap={{ scale: 0.95 }}
+        transition={spring.snappy}
+        onClick={() => openOverlay('item', item.id)}
+        className="relative flex aspect-square w-full items-center justify-center p-2"
+        aria-label={item.name ?? `${item.categories.join(', ')}${item.shared ? ', shared' : ''}`}
+      >
+        <ItemImage item={item} layoutId={hero ? `item-${item.id}` : undefined} />
+        {item.shared && (
+          <span
+            className="absolute right-1 top-1 text-muted"
+            title={borrowed ? `Shared by ${owner ?? 'someone else'}` : 'Shared'}
+          >
+            <Users size={13} strokeWidth={1.8} />
+          </span>
+        )}
+      </motion.button>
+      {item.name && <p className="truncate px-1 text-center text-caption text-muted">{item.name}</p>}
+    </div>
   );
+}
+
+type Sort = 'recent' | 'worn' | 'name';
+
+/** Lowercase and strip accents so "cafe" finds "Café". */
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+function sortItems(list: Item[], sort: Sort) {
+  if (sort === 'recent') return list;
+  // Never-worn first, then the longest-unworn (dates are ISO, so string order is date order).
+  if (sort === 'worn') return [...list].sort((a, b) => (a.lastWorn ?? '').localeCompare(b.lastWorn ?? ''));
+  return [...list].sort((a, b) => (a.name ?? '￿').localeCompare(b.name ?? '￿'));
 }
