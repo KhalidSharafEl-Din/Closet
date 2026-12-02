@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion';
-import { GalleryVerticalEnd, Layers, Plus, Shirt } from 'lucide-react';
+import { GalleryVerticalEnd, Layers, Moon, Plus, Shirt, Sun } from 'lucide-react';
 import type { PersonId } from '../api';
 import { spring } from '../lib/motion';
+import { setTheme, useTheme } from '../lib/theme';
 import { navigate, type Tab } from '../router';
 import { PersonButton } from './PersonMenu';
 
@@ -49,6 +50,23 @@ function AddButton({ person, rail }: { person: PersonId; rail: boolean }) {
   );
 }
 
+/** One tap between light and dark (also in the avatar menu). */
+function ThemeButton() {
+  const dark = useTheme() === 'dark';
+  return (
+    <motion.button
+      whileTap={{ scale: 0.92 }}
+      transition={spring.snappy}
+      onClick={() => setTheme(dark ? 'light' : 'dark')}
+      className="grid size-tap place-items-center rounded-full text-muted hover:text-ink"
+      aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={dark ? 'Light mode' : 'Dark mode'}
+    >
+      {dark ? <Sun size={22} /> : <Moon size={22} />}
+    </motion.button>
+  );
+}
+
 /** Phones and portrait tablet: a bottom bar with Add in the middle, where the thumb is. */
 export function BottomBar({ person, tab }: { person: PersonId; tab: Tab }) {
   const [build, outfits, closet] = items;
@@ -78,7 +96,8 @@ export function Rail({ person, tab }: { person: PersonId; tab: Tab }) {
           <NavLink key={it.tab} person={person} {...it} active={tab === it.tab} rail />
         ))}
       </div>
-      <div className="mt-auto">
+      <div className="mt-auto flex flex-col items-center gap-3">
+        <ThemeButton />
         <AddButton person={person} rail />
       </div>
     </nav>
