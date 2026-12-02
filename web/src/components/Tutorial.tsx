@@ -1,10 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarDays, Camera, Layers, Lock, Shirt, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { AppConfig } from '../api';
 import { spring } from '../lib/motion';
+import { useQuery } from '../lib/query';
 import { closeTutorial, useTutorialOpen } from '../lib/tutorial';
 
-const STEPS: { Icon: LucideIcon; title: string; body: string }[] = [
+/** `weatherBody` is used only when the household lets the weather drive the daily pick. */
+const STEPS: { Icon: LucideIcon; title: string; body: string; weatherBody?: string }[] = [
   {
     Icon: Sparkles,
     title: 'Welcome to Closet',
@@ -23,7 +26,9 @@ const STEPS: { Icon: LucideIcon; title: string; body: string }[] = [
   {
     Icon: Layers,
     title: 'Build an outfit',
-    body: 'Build opens on today’s pick, chosen from the weather and what you haven’t worn lately. Swipe a row to change a piece, or Shuffle for a new idea.',
+    body: 'Build opens on today’s pick, chosen from what you haven’t worn lately. Swipe a row to change a piece, or Shuffle for a new idea.',
+    weatherBody:
+      'Build opens on today’s pick, chosen from the weather and what you haven’t worn lately. Swipe a row to change a piece, or Shuffle for a new idea.',
   },
   {
     Icon: Lock,
@@ -45,6 +50,9 @@ const STEPS: { Icon: LucideIcon; title: string; body: string }[] = [
 export function Tutorial() {
   const open = useTutorialOpen();
   const [step, setStep] = useState(0);
+  // Until the config loads, use the copy that makes no weather claim.
+  const { data: config } = useQuery<AppConfig>('/config');
+  const weather = config?.useWeather === true;
 
   useEffect(() => {
     if (open) setStep(0);
@@ -62,7 +70,8 @@ export function Tutorial() {
   }, [open]);
 
   const last = step === STEPS.length - 1;
-  const { Icon, title, body } = STEPS[step];
+  const { Icon, title, body: plainBody, weatherBody } = STEPS[step];
+  const body = (weather && weatherBody) || plainBody;
 
   return (
     <AnimatePresence>

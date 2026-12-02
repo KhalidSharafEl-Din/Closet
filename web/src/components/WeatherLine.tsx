@@ -1,5 +1,6 @@
 import type { Temperature, WeatherTag } from '../api';
 import { useQuery } from '../lib/query';
+import { useTemp } from '../lib/units';
 
 export interface Weather {
   date: string;
@@ -22,13 +23,14 @@ export const WEATHER_MAX_AGE = 15 * 60_000;
 /** Today's weather in one quiet line. Renders nothing if weather is unavailable. */
 export function WeatherLine({ className = '' }: { className?: string }) {
   const { data } = useQuery<Weather>('/weather', { maxAge: WEATHER_MAX_AGE });
+  const temp = useTemp();
   if (!data) return <p className={`invisible ${className}`}>&nbsp;</p>;
   const day = new Date(`${data.date}T12:00`).toLocaleDateString(undefined, { weekday: 'long' });
   const rain = data.precipChance >= 30 ? ` · ${data.precipChance}% rain` : '';
   const wind = data.conditions.includes('windy') ? ` · windy` : '';
   return (
     <p className={`text-label text-muted ${className}`}>
-      {day} · {data.current ?? data.high}°, {data.summary.toLowerCase()} · high {data.high}°, low {data.low}°
+      {day} · {temp(data.current ?? data.high)}, {data.summary.toLowerCase()} · high {temp(data.high)}, low {temp(data.low)}
       {rain}
       {wind}
     </p>

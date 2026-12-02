@@ -11,6 +11,7 @@ import { setTheme, useTheme } from '../lib/theme';
 import { openTutorial } from '../lib/tutorial';
 import { navigate, useLocation } from '../router';
 import { Avatar } from './Avatar';
+import { askConfirm, showError } from './Dialogs';
 import { NameSheet } from './NameSheet';
 import { Sheet, SheetButton } from './Sheet';
 
@@ -43,13 +44,13 @@ export function PersonButton({ person, size = 40 }: { person: PersonId; size?: n
       .filter(Boolean)
       .join(' and ');
     const msg = `Remove ${me.name}?${lost ? ` This deletes their ${lost} for good.` : ''} This can't be undone.`;
-    if (!confirm(msg)) return;
+    if (!(await askConfirm(msg, { confirmLabel: 'Remove', danger: true }))) return;
     try {
       await removePerson(person);
       setOpen(false);
       navigate(large ? '/' : '/?switch', { replace: true });
     } catch (e) {
-      alert((e as Error).message);
+      await showError((e as Error).message);
     }
   };
 
@@ -62,7 +63,7 @@ export function PersonButton({ person, size = 40 }: { person: PersonId; size?: n
       invalidate('/people');
       setOpen(false);
     } catch (e) {
-      alert((e as Error).message);
+      await showError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -104,7 +105,7 @@ export function PersonButton({ person, size = 40 }: { person: PersonId; size?: n
             <SheetButton
               icon={<Music2 size={20} />}
               onClick={async () => {
-                if (!confirm('Disconnect Spotify? The music player disappears until you connect again.')) return;
+                if (!(await askConfirm('Disconnect Spotify? The music player disappears until you connect again.', { confirmLabel: 'Disconnect' }))) return;
                 await disconnectSpotify(person);
               }}
             >

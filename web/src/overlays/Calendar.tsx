@@ -11,6 +11,7 @@ import {
   type Outfit,
   type PersonId,
 } from '../api';
+import { showError } from '../components/Dialogs';
 import { Empty, PrimaryButton } from '../components/Empty';
 import { OutfitStack } from '../components/OutfitStack';
 import { LastWornTag, OutfitMedia } from '../components/OutfitTile';
@@ -89,7 +90,7 @@ export function Calendar({ month, person }: { month: string; person: PersonId })
       await action();
       refresh(date, opts);
     } catch (e) {
-      alert((e as Error).message);
+      await showError((e as Error).message);
     }
   };
 
