@@ -175,7 +175,7 @@ export function TagEditor({
           })}
         </div>
         {isDress && (
-          <p className="mt-2 text-caption text-muted">Outfits with it skip bottoms and outerwear.</p>
+          <p className="mt-2 text-caption text-muted">Outfits with it skip bottoms. Outerwear still goes over it.</p>
         )}
       </div>
 
