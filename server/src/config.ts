@@ -12,6 +12,8 @@ export const config = {
   lat: num(process.env.LAT, 40.7128),
   lon: num(process.env.LON, -74.006),
   idleTimeoutSeconds: num(process.env.IDLE_TIMEOUT_SECONDS, 90),
+  // Display only: weather is fetched and rules.ts thresholds stay in °F.
+  tempUnit: (process.env.TEMP_UNIT ?? 'F').toUpperCase() === 'C' ? ('C' as const) : ('F' as const),
   rembgUrl: (process.env.REMBG_URL ?? 'http://rembg:7000').replace(/\/$/, ''),
   rembgModel: process.env.REMBG_MODEL ?? 'isnet-general-use',
   spotify: {

@@ -2,6 +2,7 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { useCallback, useEffect, type CSSProperties, type ReactNode } from 'react';
 import type { AppConfig, Person, PersonId } from './api';
 import { MusicStrip } from './components/Music';
+import { Dialogs } from './components/Dialogs';
 import { BottomBar, Rail } from './components/Nav';
 import { Tutorial } from './components/Tutorial';
 import { useLargeScreen, useRail } from './lib/device';
@@ -88,6 +89,7 @@ export function App() {
         )}
       </AnimatePresence>
       <Tutorial />
+      <Dialogs />
     </MotionConfig>
   );
 }

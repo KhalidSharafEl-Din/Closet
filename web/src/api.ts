@@ -14,6 +14,10 @@ export interface AppConfig {
   idleTimeoutSeconds: number;
   /** "Make it perfect" (AI product shots) is set up. */
   ai: boolean;
+  /** How to show temperatures. The server and rules.ts always work in °F. */
+  tempUnit: 'C' | 'F';
+  /** rules.useWeather: whether the daily pick uses the weather, or only shows it. */
+  useWeather: boolean;
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import { rules } from './rules.js';
 import { db, migrate } from './db.js';
 import { aiEnabled, resumeAi } from './ai.js';
 import { resumePending } from './processing.js';
@@ -33,7 +34,12 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  res.json({ idleTimeoutSeconds: config.idleTimeoutSeconds, ai: aiEnabled() });
+  res.json({
+    idleTimeoutSeconds: config.idleTimeoutSeconds,
+    ai: aiEnabled(),
+    tempUnit: config.tempUnit,
+    useWeather: rules.useWeather,
+  });
 });
 
 app.use('/api/people', people);
